@@ -1,0 +1,1046 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Fix the Leak — Self Audit</title>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,700;1,400&family=DM+Mono:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --ink: #1a1612;
+    --paper: #f5f0e8;
+    --cream: #ede7d6;
+    --rust: #c0522a;
+    --gold: #b8860b;
+    --muted: #8a7f70;
+    --line: #d4cab8;
+    --highlight: #fff3cd;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--paper);
+    color: var(--ink);
+    font-family: 'DM Mono', monospace;
+    font-size: 13px;
+    min-height: 100vh;
+    padding: 0;
+    overflow-x: hidden;
+  }
+
+  /* NOISE TEXTURE */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E");
+    pointer-events: none;
+    z-index: 0;
+    opacity: 0.6;
+  }
+
+  .container {
+    max-width: 780px;
+    margin: 0 auto;
+    padding: 40px 24px 80px;
+    position: relative;
+    z-index: 1;
+  }
+
+  /* HEADER */
+  .header {
+    text-align: center;
+    margin-bottom: 48px;
+    padding-bottom: 32px;
+    border-bottom: 2px solid var(--ink);
+  }
+
+  .eyebrow {
+    font-family: 'DM Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.25em;
+    text-transform: uppercase;
+    color: var(--rust);
+    margin-bottom: 12px;
+  }
+
+  h1 {
+    font-family: 'Playfair Display', serif;
+    font-size: clamp(36px, 8vw, 64px);
+    font-weight: 700;
+    line-height: 1.05;
+    letter-spacing: -0.02em;
+    margin-bottom: 16px;
+  }
+
+  h1 em {
+    font-style: italic;
+    color: var(--rust);
+  }
+
+  .subhead {
+    font-size: 12px;
+    color: var(--muted);
+    line-height: 1.7;
+    max-width: 480px;
+    margin: 0 auto;
+  }
+
+  /* QUOTE BLOCK */
+  .quote-block {
+    background: var(--ink);
+    color: var(--paper);
+    padding: 28px 32px;
+    margin-bottom: 40px;
+    position: relative;
+  }
+
+  .quote-block::before {
+    content: '"';
+    font-family: 'Playfair Display', serif;
+    font-size: 80px;
+    color: var(--rust);
+    position: absolute;
+    top: -16px;
+    left: 24px;
+    line-height: 1;
+  }
+
+  .quote-text {
+    font-family: 'Playfair Display', serif;
+    font-size: 16px;
+    font-style: italic;
+    line-height: 1.6;
+    padding-left: 24px;
+  }
+
+  /* PROGRESS BAR */
+  .progress-wrap {
+    margin-bottom: 32px;
+  }
+
+  .progress-label {
+    display: flex;
+    justify-content: space-between;
+    font-size: 10px;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 8px;
+  }
+
+  .progress-bar {
+    height: 3px;
+    background: var(--line);
+    position: relative;
+  }
+
+  .progress-fill {
+    height: 100%;
+    background: var(--rust);
+    transition: width 0.5s ease;
+    width: 0%;
+  }
+
+  /* SECTIONS */
+  .section {
+    margin-bottom: 40px;
+    display: none;
+    animation: fadeIn 0.4s ease;
+  }
+
+  .section.active { display: block; }
+
+  @keyframes fadeIn {
+    from { opacity: 0; transform: translateY(12px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  .section-header {
+    display: flex;
+    align-items: baseline;
+    gap: 16px;
+    margin-bottom: 24px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .section-num {
+    font-family: 'Playfair Display', serif;
+    font-size: 48px;
+    color: var(--line);
+    line-height: 1;
+    font-weight: 700;
+  }
+
+  .section-title {
+    font-family: 'Playfair Display', serif;
+    font-size: 22px;
+    font-weight: 700;
+  }
+
+  .section-subtitle {
+    font-size: 11px;
+    color: var(--muted);
+    margin-top: 4px;
+    line-height: 1.6;
+  }
+
+  /* INSTRUCTIONS */
+  .instruction {
+    background: var(--cream);
+    border-left: 3px solid var(--rust);
+    padding: 14px 18px;
+    margin-bottom: 24px;
+    font-size: 12px;
+    line-height: 1.7;
+    color: var(--muted);
+  }
+
+  /* LIFE AREAS GRID */
+  .areas-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+    gap: 10px;
+    margin-bottom: 24px;
+  }
+
+  .area-card {
+    border: 1.5px solid var(--line);
+    padding: 16px 14px;
+    cursor: pointer;
+    transition: all 0.2s;
+    background: white;
+    position: relative;
+  }
+
+  .area-card:hover { border-color: var(--rust); }
+
+  .area-card.selected {
+    border-color: var(--rust);
+    background: #fdf5f1;
+  }
+
+  .area-card.selected::after {
+    content: '✓';
+    position: absolute;
+    top: 8px;
+    right: 10px;
+    color: var(--rust);
+    font-size: 12px;
+  }
+
+  .area-icon { font-size: 22px; margin-bottom: 8px; }
+  .area-name { font-size: 11px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.1em; }
+
+  /* RATING SYSTEM */
+  .rating-row {
+    display: grid;
+    grid-template-columns: 160px 1fr auto;
+    align-items: center;
+    gap: 16px;
+    padding: 14px 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .rating-row:first-of-type { border-top: 1px solid var(--line); }
+
+  .rating-label { font-size: 12px; }
+  .rating-sublabel { font-size: 10px; color: var(--muted); margin-top: 2px; }
+
+  .stars {
+    display: flex;
+    gap: 6px;
+  }
+
+  .star {
+    width: 28px;
+    height: 28px;
+    border: 1.5px solid var(--line);
+    background: white;
+    cursor: pointer;
+    font-size: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.15s;
+    color: var(--muted);
+  }
+
+  .star:hover, .star.active {
+    background: var(--rust);
+    border-color: var(--rust);
+    color: white;
+  }
+
+  .rating-score {
+    font-family: 'Playfair Display', serif;
+    font-size: 20px;
+    font-weight: 700;
+    color: var(--muted);
+    min-width: 30px;
+    text-align: right;
+  }
+
+  .rating-score.has-value { color: var(--rust); }
+
+  /* TEXTAREA */
+  .question-block {
+    margin-bottom: 24px;
+  }
+
+  .question-label {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.15em;
+    color: var(--muted);
+    margin-bottom: 8px;
+    display: block;
+  }
+
+  .question-main {
+    font-family: 'Playfair Display', serif;
+    font-size: 16px;
+    margin-bottom: 12px;
+    line-height: 1.5;
+  }
+
+  textarea {
+    width: 100%;
+    background: white;
+    border: 1.5px solid var(--line);
+    padding: 14px 16px;
+    font-family: 'DM Mono', monospace;
+    font-size: 12px;
+    line-height: 1.8;
+    color: var(--ink);
+    resize: vertical;
+    min-height: 100px;
+    outline: none;
+    transition: border-color 0.2s;
+  }
+
+  textarea:focus { border-color: var(--rust); }
+  textarea::placeholder { color: var(--line); }
+
+  /* HABIT MATRIX */
+  .habit-row {
+    display: grid;
+    grid-template-columns: 1fr 100px 100px;
+    gap: 12px;
+    padding: 12px 0;
+    border-bottom: 1px dashed var(--line);
+    align-items: start;
+  }
+
+  .habit-row-header {
+    display: grid;
+    grid-template-columns: 1fr 100px 100px;
+    gap: 12px;
+    padding: 8px 0;
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--muted);
+    border-bottom: 1px solid var(--ink);
+    margin-bottom: 4px;
+  }
+
+  .habit-input {
+    background: none;
+    border: none;
+    border-bottom: 1px solid var(--line);
+    font-family: 'DM Mono', monospace;
+    font-size: 12px;
+    color: var(--ink);
+    padding: 4px 0;
+    width: 100%;
+    outline: none;
+  }
+
+  .habit-input:focus { border-color: var(--rust); }
+  .habit-input::placeholder { color: var(--line); }
+
+  select.habit-input {
+    cursor: pointer;
+    -webkit-appearance: none;
+  }
+
+  /* PRIORITY MATRIX */
+  .matrix-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    margin-bottom: 24px;
+  }
+
+  .matrix-quadrant {
+    border: 1.5px solid var(--line);
+    padding: 20px;
+    min-height: 140px;
+    position: relative;
+    background: white;
+  }
+
+  .matrix-quadrant.q1 { border-color: var(--rust); background: #fdf5f1; }
+  .matrix-quadrant.q2 { border-color: var(--gold); background: #fdf8e8; }
+
+  .quadrant-label {
+    font-size: 9px;
+    text-transform: uppercase;
+    letter-spacing: 0.2em;
+    color: var(--muted);
+    margin-bottom: 6px;
+  }
+
+  .quadrant-title {
+    font-family: 'Playfair Display', serif;
+    font-size: 14px;
+    font-weight: 700;
+    margin-bottom: 10px;
+  }
+
+  .quadrant-desc {
+    font-size: 10px;
+    color: var(--muted);
+    line-height: 1.6;
+  }
+
+  .quadrant-tag {
+    display: inline-block;
+    font-size: 9px;
+    padding: 2px 8px;
+    background: var(--rust);
+    color: white;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    margin-bottom: 10px;
+  }
+
+  .q2 .quadrant-tag { background: var(--gold); }
+
+  /* COMMITMENT */
+  .commitment-box {
+    border: 2px solid var(--ink);
+    padding: 28px;
+    position: relative;
+    background: white;
+    margin-bottom: 24px;
+  }
+
+  .commitment-box::before {
+    content: 'YOUR COMMITMENT';
+    position: absolute;
+    top: -8px;
+    left: 20px;
+    background: var(--paper);
+    padding: 0 8px;
+    font-size: 9px;
+    letter-spacing: 0.2em;
+    color: var(--muted);
+  }
+
+  /* BUTTONS */
+  .btn-row {
+    display: flex;
+    gap: 12px;
+    justify-content: flex-end;
+    margin-top: 32px;
+    padding-top: 24px;
+    border-top: 1px solid var(--line);
+  }
+
+  .btn {
+    padding: 12px 28px;
+    font-family: 'DM Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    cursor: pointer;
+    border: 1.5px solid var(--ink);
+    transition: all 0.2s;
+    background: white;
+  }
+
+  .btn-primary {
+    background: var(--rust);
+    border-color: var(--rust);
+    color: white;
+  }
+
+  .btn-primary:hover { background: #a3421f; border-color: #a3421f; }
+  .btn:not(.btn-primary):hover { background: var(--ink); color: var(--paper); }
+
+  /* RESULTS */
+  .result-section { margin-bottom: 32px; }
+
+  .result-title {
+    font-family: 'Playfair Display', serif;
+    font-size: 20px;
+    font-weight: 700;
+    margin-bottom: 16px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .leak-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 16px;
+    padding: 16px;
+    border: 1.5px solid var(--line);
+    margin-bottom: 10px;
+    background: white;
+  }
+
+  .leak-rank {
+    font-family: 'Playfair Display', serif;
+    font-size: 28px;
+    font-weight: 700;
+    color: var(--rust);
+    line-height: 1;
+    min-width: 32px;
+  }
+
+  .leak-content { flex: 1; }
+  .leak-name { font-size: 13px; font-weight: 500; margin-bottom: 4px; }
+  .leak-meta { font-size: 10px; color: var(--muted); }
+
+  .action-step {
+    background: var(--cream);
+    border-left: 3px solid var(--gold);
+    padding: 12px 16px;
+    margin-bottom: 8px;
+    font-size: 12px;
+    line-height: 1.7;
+  }
+
+  .print-btn {
+    width: 100%;
+    padding: 16px;
+    background: var(--ink);
+    color: var(--paper);
+    border: none;
+    font-family: 'DM Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    cursor: pointer;
+    margin-top: 24px;
+  }
+
+  /* NAV DOTS */
+  .nav-dots {
+    display: flex;
+    justify-content: center;
+    gap: 8px;
+    margin-bottom: 32px;
+  }
+
+  .dot {
+    width: 8px;
+    height: 8px;
+    border: 1.5px solid var(--line);
+    background: white;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+
+  .dot.active { background: var(--rust); border-color: var(--rust); }
+  .dot.complete { background: var(--muted); border-color: var(--muted); }
+
+  @media print {
+    body { background: white; }
+    .btn-row, .print-btn, .nav-dots, .progress-wrap { display: none; }
+    .section { display: block !important; }
+  }
+
+  @media (max-width: 600px) {
+    .rating-row { grid-template-columns: 1fr; gap: 8px; }
+    .matrix-grid { grid-template-columns: 1fr; }
+    .habit-row { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="container">
+
+  <div class="header">
+    <div class="eyebrow">Self-Audit Framework · Holiday Edition</div>
+    <h1>Fix the <em>Leak</em></h1>
+    <p class="subhead">A structured activity to identify, prioritise, and commit to eliminating the habits that are costing you the most.</p>
+  </div>
+
+  <div class="quote-block">
+    <div class="quote-text">
+      Stopping your worst habit would change your life much faster than starting your best habit. Fix the leak, before filling the bucket.
+    </div>
+  </div>
+
+  <div class="progress-wrap">
+    <div class="progress-label">
+      <span>Progress</span>
+      <span id="progress-text">Step 1 of 5</span>
+    </div>
+    <div class="progress-bar"><div class="progress-fill" id="progress-fill"></div></div>
+  </div>
+
+  <div class="nav-dots" id="nav-dots">
+    <div class="dot active" onclick="goTo(0)"></div>
+    <div class="dot" onclick="goTo(1)"></div>
+    <div class="dot" onclick="goTo(2)"></div>
+    <div class="dot" onclick="goTo(3)"></div>
+    <div class="dot" onclick="goTo(4)"></div>
+  </div>
+
+  <!-- STEP 1: LIFE AREAS -->
+  <div class="section active" id="step-0">
+    <div class="section-header">
+      <div class="section-num">01</div>
+      <div>
+        <div class="section-title">Map Your Life</div>
+        <div class="section-subtitle">Select the areas of life you want to audit. Choose all that feel relevant — you can narrow focus later.</div>
+      </div>
+    </div>
+
+    <div class="instruction">
+      This isn't about being harsh on yourself. It's about being honest. Select the areas where you suspect there may be leaks — where your actions don't consistently match your intentions.
+    </div>
+
+    <div class="areas-grid" id="areas-grid">
+      <div class="area-card" data-area="Health & Fitness" onclick="toggleArea(this)">
+        <div class="area-icon">💪</div>
+        <div class="area-name">Health & Fitness</div>
+      </div>
+      <div class="area-card" data-area="Career & Work" onclick="toggleArea(this)">
+        <div class="area-icon">💼</div>
+        <div class="area-name">Career & Work</div>
+      </div>
+      <div class="area-card" data-area="Finances" onclick="toggleArea(this)">
+        <div class="area-icon">💰</div>
+        <div class="area-name">Finances</div>
+      </div>
+      <div class="area-card" data-area="Relationships" onclick="toggleArea(this)">
+        <div class="area-icon">🤝</div>
+        <div class="area-name">Relationships</div>
+      </div>
+      <div class="area-card" data-area="Mental Wellbeing" onclick="toggleArea(this)">
+        <div class="area-icon">🧠</div>
+        <div class="area-name">Mental Wellbeing</div>
+      </div>
+      <div class="area-card" data-area="Focus & Productivity" onclick="toggleArea(this)">
+        <div class="area-icon">🎯</div>
+        <div class="area-name">Focus & Productivity</div>
+      </div>
+      <div class="area-card" data-area="Sleep & Recovery" onclick="toggleArea(this)">
+        <div class="area-icon">😴</div>
+        <div class="area-name">Sleep & Recovery</div>
+      </div>
+      <div class="area-card" data-area="Personal Growth" onclick="toggleArea(this)">
+        <div class="area-icon">📈</div>
+        <div class="area-name">Personal Growth</div>
+      </div>
+      <div class="area-card" data-area="Social Life" onclick="toggleArea(this)">
+        <div class="area-icon">🎉</div>
+        <div class="area-name">Social Life</div>
+      </div>
+      <div class="area-card" data-area="Nutrition & Diet" onclick="toggleArea(this)">
+        <div class="area-icon">🥗</div>
+        <div class="area-name">Nutrition & Diet</div>
+      </div>
+      <div class="area-card" data-area="Digital Habits" onclick="toggleArea(this)">
+        <div class="area-icon">📱</div>
+        <div class="area-name">Digital Habits</div>
+      </div>
+      <div class="area-card" data-area="Home & Environment" onclick="toggleArea(this)">
+        <div class="area-icon">🏠</div>
+        <div class="area-name">Home & Environment</div>
+      </div>
+    </div>
+
+    <div class="btn-row">
+      <button class="btn btn-primary" onclick="nextStep()">Continue →</button>
+    </div>
+  </div>
+
+  <!-- STEP 2: HONEST SCORING -->
+  <div class="section" id="step-1">
+    <div class="section-header">
+      <div class="section-num">02</div>
+      <div>
+        <div class="section-title">The Honest Score</div>
+        <div class="section-subtitle">Rate each selected area — not how you want it to be, but how it actually is right now.</div>
+      </div>
+    </div>
+
+    <div class="instruction">
+      Score 1–5 for two things: <strong>your current state</strong> (where are you actually at?) and <strong>gap size</strong> (how far from where you want to be?). Your biggest leaks live at the intersection of low score + big gap.
+    </div>
+
+    <div id="scoring-rows"></div>
+
+    <div class="btn-row">
+      <button class="btn" onclick="prevStep()">← Back</button>
+      <button class="btn btn-primary" onclick="nextStep()">Continue →</button>
+    </div>
+  </div>
+
+  <!-- STEP 3: HABIT INVENTORY -->
+  <div class="section" id="step-2">
+    <div class="section-header">
+      <div class="section-num">03</div>
+      <div>
+        <div class="section-title">The Habit Inventory</div>
+        <div class="section-subtitle">Name your habits — good, bad, and neutral. No filter. Just honesty.</div>
+      </div>
+    </div>
+
+    <div class="instruction">
+      Think of this as emptying your pockets. List the recurring patterns in your life. The bad habits that drain you. The good ones you're proud of. Be specific — "scrolling before bed" beats "phone use." Aim for at least 8–10 entries.
+    </div>
+
+    <div class="habit-row-header">
+      <span>Habit Description</span>
+      <span>Type</span>
+      <span>Area</span>
+    </div>
+
+    <div id="habit-rows">
+      <!-- Generated dynamically -->
+    </div>
+
+    <button class="btn" onclick="addHabitRow()" style="margin-top:12px; font-size:11px; padding: 8px 16px;">+ Add Row</button>
+
+    <div class="btn-row">
+      <button class="btn" onclick="prevStep()">← Back</button>
+      <button class="btn btn-primary" onclick="nextStep()">Continue →</button>
+    </div>
+  </div>
+
+  <!-- STEP 4: ROOT CAUSE QUESTIONS -->
+  <div class="section" id="step-3">
+    <div class="section-header">
+      <div class="section-num">04</div>
+      <div>
+        <div class="section-title">Go Deeper</div>
+        <div class="section-subtitle">Surface-level habits have root causes. This is where the real work happens.</div>
+      </div>
+    </div>
+
+    <div class="instruction">
+      Take your time with these. There are no right answers — only honest ones. Write freely, don't edit yourself.
+    </div>
+
+    <div class="question-block">
+      <span class="question-label">Question 01 / Environment</span>
+      <div class="question-main">Which environments or situations reliably trigger your worst habits? What makes them hard to resist?</div>
+      <textarea id="q1" placeholder="e.g. Late evenings alone tend to be when I make poor food choices and default to passive scrolling. The trigger is usually boredom or the end of high-focus work..."></textarea>
+    </div>
+
+    <div class="question-block">
+      <span class="question-label">Question 02 / Pattern Recognition</span>
+      <div class="question-main">If you're brutally honest — what is your single most costly habit? What has it genuinely cost you (time, money, health, relationships)?</div>
+      <textarea id="q2" placeholder="e.g. Procrastination on high-stakes tasks. It's cost me career opportunities, created unnecessary stress, and eroded my self-trust..."></textarea>
+    </div>
+
+    <div class="question-block">
+      <span class="question-label">Question 03 / The Root</span>
+      <div class="question-main">What need is that bad habit meeting? Every habit serves a function. What is yours really doing for you?</div>
+      <textarea id="q3" placeholder="e.g. It gives me a sense of control. If I never fully try, I can't fully fail. It protects my ego from the risk of genuine effort..."></textarea>
+    </div>
+
+    <div class="question-block">
+      <span class="question-label">Question 04 / Identity</span>
+      <div class="question-main">Which habits feel most at odds with who you want to be — the gap between your current self and your ideal self?</div>
+      <textarea id="q4" placeholder="e.g. I want to be disciplined and high-performing, but my inconsistent sleep and reactive mornings contradict that entirely..."></textarea>
+    </div>
+
+    <div class="question-block">
+      <span class="question-label">Question 05 / Resistance</span>
+      <div class="question-main">What would have to change — structurally, environmentally, or mentally — to make your worst habit genuinely harder to do?</div>
+      <textarea id="q5" placeholder="e.g. Phone off the bedroom. No buying junk food to remove the option. Telling someone about the goal for accountability..."></textarea>
+    </div>
+
+    <div class="btn-row">
+      <button class="btn" onclick="prevStep()">← Back</button>
+      <button class="btn btn-primary" onclick="buildResults(); nextStep()">Build My Plan →</button>
+    </div>
+  </div>
+
+  <!-- STEP 5: THE PLAN -->
+  <div class="section" id="step-4">
+    <div class="section-header">
+      <div class="section-num">05</div>
+      <div>
+        <div class="section-title">Your Fix-the-Leak Plan</div>
+        <div class="section-subtitle">Based on your audit. One primary leak to fix first — with a clear action framework.</div>
+      </div>
+    </div>
+
+    <div class="instruction">
+      The research is clear: trying to fix everything at once fixes nothing. Pick your highest-priority leak. Eliminate it with structural changes before you move to the next. Below is your prioritised view.
+    </div>
+
+    <!-- Priority Matrix explanation -->
+    <div class="result-section">
+      <div class="result-title">The Priority Matrix</div>
+      <div class="matrix-grid">
+        <div class="matrix-quadrant q1">
+          <div class="quadrant-tag">Fix First</div>
+          <div class="quadrant-title">High Gap × Low Score</div>
+          <div class="quadrant-desc">These are your biggest leaks. Far from where you want to be, currently underperforming. Maximum ROI on your effort.</div>
+        </div>
+        <div class="matrix-quadrant q2">
+          <div class="quadrant-tag">Fix Next</div>
+          <div class="quadrant-title">Medium Gap × Medium Score</div>
+          <div class="quadrant-desc">Meaningful but less urgent. Address these once your primary leak is sealed. Often 1–2 changes unlock big progress here.</div>
+        </div>
+        <div class="matrix-quadrant">
+          <div class="quadrant-label">Maintain</div>
+          <div class="quadrant-title">Low Gap × High Score</div>
+          <div class="quadrant-desc">Things that are working. Don't neglect them, but don't over-invest either. Protect these.</div>
+        </div>
+        <div class="matrix-quadrant">
+          <div class="quadrant-label">Monitor</div>
+          <div class="quadrant-title">Low Gap × Low Score</div>
+          <div class="quadrant-desc">Lower priority areas. Not currently costing you much. Revisit in a later audit cycle.</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Dynamic results -->
+    <div class="result-section" id="priority-results">
+      <div class="result-title">Your Ranked Leaks</div>
+      <div id="leak-list"><!-- populated --></div>
+    </div>
+
+    <!-- Commitment -->
+    <div class="result-section">
+      <div class="result-title">The Commitment</div>
+      <div class="action-step">
+        🎯 <strong>The Rule of One:</strong> Choose a single leak to address for the next 30 days. Not two. Not three. One. Write it below, the structural change you'll make, and who you'll tell.
+      </div>
+
+      <div class="commitment-box">
+        <div class="question-block">
+          <span class="question-label">My #1 Leak to Fix</span>
+          <textarea id="commit1" placeholder="Name it clearly..." style="min-height:60px;"></textarea>
+        </div>
+        <div class="question-block">
+          <span class="question-label">The Structural Change I Will Make (not willpower — environment)</span>
+          <textarea id="commit2" placeholder="What will you physically change, remove, or add to your environment to make this easier?..." style="min-height:80px;"></textarea>
+        </div>
+        <div class="question-block">
+          <span class="question-label">Who I Will Tell (accountability partner)</span>
+          <textarea id="commit3" placeholder="Name them. Accountability multiplies follow-through." style="min-height:50px;"></textarea>
+        </div>
+        <div class="question-block" style="margin-bottom:0">
+          <span class="question-label">My 30-Day Review Date</span>
+          <textarea id="commit4" placeholder="Set the date now. Put it in your calendar." style="min-height:50px;"></textarea>
+        </div>
+      </div>
+    </div>
+
+    <button class="print-btn" onclick="window.print()">↓ Print / Save This Audit</button>
+
+    <div class="btn-row">
+      <button class="btn" onclick="prevStep()">← Back</button>
+    </div>
+  </div>
+
+</div>
+
+<script>
+  let currentStep = 0;
+  const totalSteps = 5;
+  let selectedAreas = [];
+  let scores = {};
+  let habitData = [];
+
+  function updateProgress() {
+    const pct = ((currentStep) / (totalSteps - 1)) * 100;
+    document.getElementById('progress-fill').style.width = pct + '%';
+    document.getElementById('progress-text').textContent = `Step ${currentStep + 1} of ${totalSteps}`;
+    const dots = document.querySelectorAll('.dot');
+    dots.forEach((d, i) => {
+      d.className = 'dot';
+      if (i < currentStep) d.classList.add('complete');
+      if (i === currentStep) d.classList.add('active');
+    });
+  }
+
+  function goTo(step) {
+    document.getElementById(`step-${currentStep}`).classList.remove('active');
+    currentStep = step;
+    document.getElementById(`step-${currentStep}`).classList.add('active');
+    updateProgress();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function nextStep() {
+    if (currentStep === 0) {
+      selectedAreas = Array.from(document.querySelectorAll('.area-card.selected')).map(c => c.dataset.area);
+      if (selectedAreas.length === 0) { alert('Please select at least one life area.'); return; }
+      buildScoringRows();
+    }
+    if (currentStep === 2) {
+      collectHabitData();
+    }
+    goTo(currentStep + 1);
+  }
+
+  function prevStep() { goTo(currentStep - 1); }
+
+  function toggleArea(card) {
+    card.classList.toggle('selected');
+  }
+
+  function buildScoringRows() {
+    const container = document.getElementById('scoring-rows');
+    container.innerHTML = '';
+    selectedAreas.forEach(area => {
+      const row = document.createElement('div');
+      row.className = 'rating-row';
+      row.innerHTML = `
+        <div>
+          <div class="rating-label">${area}</div>
+          <div class="rating-sublabel">Current state / Gap from goal</div>
+        </div>
+        <div style="display:flex; gap:20px; align-items:center; flex-wrap:wrap;">
+          <div>
+            <div style="font-size:9px;text-transform:uppercase;letter-spacing:0.1em;color:var(--muted);margin-bottom:4px;">Current (1=poor, 5=great)</div>
+            <div class="stars" data-area="${area}" data-type="current">
+              ${[1,2,3,4,5].map(n => `<div class="star" data-val="${n}" onclick="setStar(this)">${n}</div>`).join('')}
+            </div>
+          </div>
+          <div>
+            <div style="font-size:9px;text-transform:uppercase;letter-spacing:0.1em;color:var(--muted);margin-bottom:4px;">Gap (1=small, 5=huge)</div>
+            <div class="stars" data-area="${area}" data-type="gap">
+              ${[1,2,3,4,5].map(n => `<div class="star" data-val="${n}" onclick="setStar(this)">${n}</div>`).join('')}
+            </div>
+          </div>
+        </div>
+        <div class="rating-score" id="score-${area.replace(/\s+/g,'-')}">—</div>
+      `;
+      container.appendChild(row);
+    });
+  }
+
+  function setStar(el) {
+    const group = el.closest('.stars');
+    const area = group.dataset.area;
+    const type = group.dataset.type;
+    const val = parseInt(el.dataset.val);
+    group.querySelectorAll('.star').forEach((s, i) => {
+      s.classList.toggle('active', i < val);
+    });
+    if (!scores[area]) scores[area] = {};
+    scores[area][type] = val;
+    const s = scores[area];
+    if (s.current && s.gap) {
+      const leak = ((6 - s.current) * s.gap);
+      const el2 = document.getElementById(`score-${area.replace(/\s+/g,'-')}`);
+      el2.textContent = leak;
+      el2.className = 'rating-score has-value';
+    }
+  }
+
+  function buildHabitRows(count = 8) {
+    const container = document.getElementById('habit-rows');
+    container.innerHTML = '';
+    const areaOptions = selectedAreas.map(a => `<option value="${a}">${a}</option>`).join('');
+    for (let i = 0; i < count; i++) {
+      addHabitRow();
+    }
+  }
+
+  function addHabitRow() {
+    const container = document.getElementById('habit-rows');
+    const areaOptions = selectedAreas.map(a => `<option value="${a}">${a}</option>`).join('');
+    const row = document.createElement('div');
+    row.className = 'habit-row';
+    row.innerHTML = `
+      <input class="habit-input" type="text" placeholder="Describe the habit...">
+      <select class="habit-input">
+        <option value="">Type</option>
+        <option value="bad">🔴 Draining</option>
+        <option value="neutral">🟡 Neutral</option>
+        <option value="good">🟢 Building</option>
+      </select>
+      <select class="habit-input">
+        <option value="">Area</option>
+        ${areaOptions}
+      </select>
+    `;
+    container.appendChild(row);
+  }
+
+  // Build habit rows after areas selected
+  const origNext = nextStep;
+  document.addEventListener('DOMContentLoaded', () => {});
+
+  function collectHabitData() {
+    habitData = [];
+    document.querySelectorAll('#habit-rows .habit-row').forEach(row => {
+      const inputs = row.querySelectorAll('.habit-input');
+      const desc = inputs[0].value.trim();
+      const type = inputs[1].value;
+      const area = inputs[2].value;
+      if (desc) habitData.push({ desc, type, area });
+    });
+  }
+
+  function buildResults() {
+    collectHabitData();
+    // Build leak rankings from scores
+    const ranked = Object.entries(scores)
+      .filter(([a, s]) => s.current && s.gap)
+      .map(([area, s]) => ({
+        area,
+        score: (6 - s.current) * s.gap,
+        current: s.current,
+        gap: s.gap
+      }))
+      .sort((a, b) => b.score - a.score);
+
+    const list = document.getElementById('leak-list');
+    list.innerHTML = '';
+
+    if (ranked.length === 0) {
+      list.innerHTML = '<div class="instruction">No scores recorded yet. Go back and rate your areas.</div>';
+      return;
+    }
+
+    ranked.forEach((item, i) => {
+      const badHabits = habitData.filter(h => h.type === 'bad' && h.area === item.area);
+      const leakItem = document.createElement('div');
+      leakItem.className = 'leak-item';
+      const priority = i === 0 ? '🔴 Fix First' : i === 1 ? '🟠 Fix Next' : '⚪ Later';
+      leakItem.innerHTML = `
+        <div class="leak-rank">${i + 1}</div>
+        <div class="leak-content">
+          <div class="leak-name">${item.area}</div>
+          <div class="leak-meta">Leak Score: ${item.score}/20 · Current: ${item.current}/5 · Gap: ${item.gap}/5 · ${priority}</div>
+          ${badHabits.length ? `<div style="margin-top:8px;font-size:11px;color:var(--muted);">Identified draining habits: ${badHabits.map(h => `<em>${h.desc}</em>`).join(', ')}</div>` : ''}
+        </div>
+      `;
+      list.appendChild(leakItem);
+    });
+  }
+
+  // Init habit rows once step 2 is first visited
+  let habitRowsBuilt = false;
+  const observer = new MutationObserver(() => {
+    const step2 = document.getElementById('step-2');
+    if (step2 && step2.classList.contains('active') && !habitRowsBuilt) {
+      buildHabitRows();
+      habitRowsBuilt = true;
+    }
+  });
+  observer.observe(document.body, { attributes: true, subtree: true });
+
+  updateProgress();
+</script>
+</body>
+</html>
